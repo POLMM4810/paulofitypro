@@ -237,6 +237,14 @@ input:focus{outline:none;border-color:rgba(232,255,71,.4)}
 .pl-seg button{flex:1;background:var(--card2);border:1px solid var(--border);color:var(--muted);border-radius:9px;padding:9px;font-family:inherit;font-weight:600;font-size:.8rem;cursor:pointer}
 .pl-seg button.active{background:var(--accent);color:#000;border-color:transparent}
 .pl-z2msg{font-size:.75rem;margin-bottom:9px;min-height:1em}
+.pl-fig{position:relative;width:100%;aspect-ratio:7/5;border-radius:10px;overflow:hidden;background:#222;margin:8px 0 4px}
+.pl-fig img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.pl-fig img.f2{animation:plFade 2.4s infinite}
+@keyframes plFade{0%,40%{opacity:0}50%,90%{opacity:1}100%{opacity:0}}
+.pl-fig .lab{position:absolute;left:6px;bottom:6px;background:rgba(0,0,0,.65);color:#ddd;font-size:.6rem;padding:2px 7px;border-radius:8px}
+.pl-credit{font-size:.6rem;color:var(--muted);text-align:center;margin:6px 0 10px}
+.pl-racha{display:flex;gap:8px;margin-bottom:13px}
+.pl-racha .stat{flex:1}
 .pl-legend{font-size:.65rem;color:var(--muted);margin-top:6px}
 </style>
 </head>
@@ -296,6 +304,7 @@ input:focus{outline:none;border-color:rgba(232,255,71,.4)}
     <div class="stat"><div class="stat-val" id="statKm">0</div><div class="stat-label">Km bici</div></div>
   </div>
 
+  <div id="homeHoy"></div>
   <div id="motiveWrap"></div>
 
   <!-- OBJETIVO CONFIG -->
@@ -362,6 +371,7 @@ input:focus{outline:none;border-color:rgba(232,255,71,.4)}
   <div id="planMain">
     <div class="page-title">📋 PLAN DE LA SEMANA</div>
     <div id="planAlerts"></div>
+    <div class="pl-racha" id="planRacha"></div>
     <div class="pl-hoy" id="planHoy"></div>
     <div class="card">
       <div class="card-title" id="planWeekTitle">📅 Semana</div>
@@ -399,6 +409,8 @@ input:focus{outline:none;border-color:rgba(232,255,71,.4)}
       </div>
       <div class="pl-legend">Últimas 8 semanas (lunes a domingo). El volumen solo cuenta ejercicios con carga.</div>
     </div>
+
+    <button class="btn" style="width:100%;margin-bottom:13px" onclick="compartirResumen()">📤 Enviar resumen de la semana</button>
 
     <div class="card">
       <div class="card-title">🗂️ Historial</div>
@@ -526,6 +538,14 @@ const LOGROS=[
   {id:'fotos3',ic:'📸',t:'Fotógrafo',d:'3 fotos de progreso subidas',check:()=>fotosData.length>=3},
   {id:'sesiones20',ic:'💎',t:'Comprometido',d:'20 sesiones completadas',check:()=>sesionesData.length>=20},
   {id:'horas10',ic:'⏱️',t:'10 horas de bici',d:'600 minutos en spinning',check:()=>spinData.reduce((s,e)=>s+e.min,0)>=600},
+  {id:'plan1',ic:'🏋️',t:'Arranca el plan',d:'Primera sesión de Fuerza A o B',check:()=>fuerzaLog.some(s=>s.fin)},
+  {id:'plansem1',ic:'✅',t:'Semana cumplida',d:'3 de fuerza + 2 de cardio en una semana',check:()=>mejorRacha()>=1},
+  {id:'plansem4',ic:'🔗',t:'4 semanas seguidas',d:'Cumple el plan 4 semanas sin fallar',check:()=>mejorRacha()>=4},
+  {id:'plansem12',ic:'👑',t:'Plan completo',d:'12 semanas seguidas cumplidas',check:()=>mejorRacha()>=12},
+  {id:'z2300',ic:'❤️',t:'Motor aeróbico',d:'300 minutos en zona 2',check:()=>cardioLog.filter(c=>c.z2).reduce((a,c)=>a+c.min,0)>=300},
+  {id:'vol5k',ic:'🦍',t:'Semana de 5.000 kg',d:'5.000 kg de volumen en una semana',check:()=>datosSemanales(52).some(w=>w.vol>=5000)},
+  {id:'prog1',ic:'📈',t:'Subo de nivel',d:'Aplica tu primera progresión',check:()=>Object.values(progData).some(p=>p.mods&&p.mods.length)},
+  {id:'kb16',ic:'🛒',t:'A por la KB de 16',d:'Goblet 3×12 bajando en 3 s',check:()=>alertaKB16()},
 ];
 
 const FRASES=[
@@ -683,8 +703,9 @@ function renderSpin(){
 function updateStats(){
   const streak=calcStreak();
   const earned=LOGROS.filter(l=>l.check()).length;
-  document.getElementById('streakBadge').textContent=`🔥 ${streak} día${streak!==1?'s':''}`;
-  document.getElementById('semBadge').textContent=`📅 Semana ${Math.max(1,Math.ceil(sesionesData.length/3))}`;
+  const rs=rachaSemanas();
+  document.getElementById('streakBadge').textContent=`🔥 ${rs} semana${rs!==1?'s':''}`;
+  document.getElementById('semBadge').textContent=`📅 Semana ${semanaDe(isoLocal(new Date()))}`;
   document.getElementById('logroBadge').textContent=`🏅 ${earned}/${LOGROS.length} logros`;
   document.getElementById('statPeso').textContent=pesoData.length?pesoData[0].valor:'—';
   document.getElementById('statSesiones').textContent=sesionesData.length;
@@ -988,35 +1009,35 @@ const PASOS={
 // s=series base · lo-hi=rango · u='reps' o 's' (segundos) · kg=carga inicial total · prog=pasos de progresión en orden
 const SESIONES={
   A:{n:'Fuerza A',ejs:[
-    {id:'gob',n:'Sentadilla goblet a silla',s:3,lo:8,hi:12,u:'reps',kg:12,eq:'KB 12 kg',prog:['tempo','pausa','unilateral'],pt:{unilateral:'a una pierna (a silla)'},
+    {id:'gob',img:'Goblet_Squat',n:'Sentadilla goblet a silla',s:3,lo:8,hi:12,u:'reps',kg:12,eq:'KB 12 kg',prog:['tempo','pausa','unilateral'],pt:{unilateral:'a una pierna (a silla)'},
       nota:'KB pegada al pecho, pies algo más abiertos que la cadera. Baja controlado hasta rozar la silla (≈90°) sin dejarte caer y sube empujando el suelo. Rodillas en la línea de los pies.'},
-    {id:'remokb',n:'Remo kettlebell',s:3,lo:10,hi:12,u:'reps',lado:'/brazo',kg:12,eq:'KB 12 kg',prog:['tempo','pausa'],pt:{pausa:'pausa de 2 s arriba'},
+    {id:'remokb',img:'One-Arm_Kettlebell_Row',n:'Remo kettlebell',s:3,lo:10,hi:12,u:'reps',lado:'/brazo',kg:12,eq:'KB 12 kg',prog:['tempo','pausa'],pt:{pausa:'pausa de 2 s arriba'},
       nota:'Mano y rodilla en la silla, espalda plana. Tira con el codo hacia la cadera y junta el omóplato. Sin girar el tronco.'},
-    {id:'stepup',n:'Step-up escalón bajo',s:3,lo:8,hi:10,u:'reps',lado:'/pierna',kg:10,eq:'2 × 5 kg',prog:['carga','tempo','pausa'],
+    {id:'stepup',img:'Dumbbell_Step_Ups',n:'Step-up escalón bajo',s:3,lo:8,hi:10,u:'reps',lado:'/pierna',kg:10,eq:'2 × 5 kg',prog:['carga','tempo','pausa'],
       nota:'Apoya el pie entero en el escalón y sube empujando con esa pierna, sin impulsarte con la de abajo. Baja lento. Escalón bajo para cuidar la cadera.'},
-    {id:'press',n:'Press hombro',s:3,lo:8,hi:12,u:'reps',kg:10,eq:'mancuernas 2 × 5 kg',prog:['carga','tempo','pausa'],
+    {id:'press',img:'Dumbbell_Shoulder_Press',n:'Press hombro',s:3,lo:8,hi:12,u:'reps',kg:10,eq:'mancuernas 2 × 5 kg',prog:['carga','tempo','pausa'],
       nota:'De pie o sentado, abdomen firme y costillas abajo. Empuja por encima de la cabeza sin arquear la zona lumbar.'},
-    {id:'puente1',n:'Puente glúteo a una pierna',s:3,lo:10,hi:12,u:'reps',lado:'/pierna',kg:0,eq:'peso corporal',prog:['carga','pausa'],pt:{carga:'+5 kg con mancuerna sobre la cadera',pausa:'pausa de 2 s arriba'},
+    {id:'puente1',img:'Single_Leg_Glute_Bridge',n:'Puente glúteo a una pierna',s:3,lo:10,hi:12,u:'reps',lado:'/pierna',kg:0,eq:'peso corporal',prog:['carga','pausa'],pt:{carga:'+5 kg con mancuerna sobre la cadera',pausa:'pausa de 2 s arriba'},
       nota:'Talón cerca del glúteo, la otra pierna estirada. Sube la cadera hasta la línea recta y aprieta el glúteo. Pelvis nivelada.'},
-    {id:'plancha',n:'Plancha',s:3,lo:30,hi:45,u:'s',kg:0,eq:'peso corporal',prog:['unilateral'],pt:{unilateral:'con una pierna elevada'},
+    {id:'plancha',img:'Plank',n:'Plancha',s:3,lo:30,hi:45,u:'s',kg:0,eq:'peso corporal',prog:['unilateral'],pt:{unilateral:'con una pierna elevada'},
       nota:'Antebrazos bajo los hombros, cuerpo recto de cabeza a talones. Ombligo hacia dentro, sin hundir la cadera.'}
   ]},
   B:{n:'Fuerza B',ejs:[
-    {id:'zancada',n:'Zancada atrás',s:3,lo:8,hi:10,u:'reps',lado:'/pierna',kg:10,eq:'2 × 5 kg',prog:['carga','tempo','pausa'],
+    {id:'zancada',img:'Dumbbell_Rear_Lunge',n:'Zancada atrás',s:3,lo:8,hi:10,u:'reps',lado:'/pierna',kg:10,eq:'2 × 5 kg',prog:['carga','tempo','pausa'],
       nota:'Paso largo hacia atrás, baja la rodilla de atrás hacia el suelo con el tronco recto. El peso en el talón de delante. Apóyate en algo si hace falta.'},
-    {id:'rdl',n:'Peso muerto rumano',s:3,lo:10,hi:12,u:'reps',kg:12,eq:'KB 12 kg',prog:['carga','tempo','pausa','unilateral'],
+    {id:'rdl',img:'Stiff-Legged_Dumbbell_Deadlift',n:'Peso muerto rumano',s:3,lo:10,hi:12,u:'reps',kg:12,eq:'KB 12 kg',prog:['carga','tempo','pausa','unilateral'],
       nota:'Rodillas un poco flexionadas. Lleva la cadera atrás con la espalda recta y la KB pegada a las piernas hasta notar los isquios. Sube apretando glúteo.'},
-    {id:'flex',n:'Flexiones',s:3,lo:8,hi:12,u:'reps',kg:0,eq:'peso corporal',prog:['tempo','pausa'],pt:{pausa:'pausa de 2 s abajo'},
+    {id:'flex',img:'Pushups',n:'Flexiones',s:3,lo:8,hi:12,u:'reps',kg:0,eq:'peso corporal',prog:['tempo','pausa'],pt:{pausa:'pausa de 2 s abajo'},
       nota:'Manos algo más abiertas que los hombros, codos a 45°. Cuerpo en bloque. Si no llegas, hazlas con manos en un banco o la encimera.'},
-    {id:'remoinc',n:'Remo inclinado 2 mancuernas',s:3,lo:12,hi:15,u:'reps',kg:10,eq:'2 × 5 kg',prog:['carga','tempo','pausa'],pt:{pausa:'pausa de 2 s arriba'},
+    {id:'remoinc',img:'Bent_Over_Two-Dumbbell_Row',n:'Remo inclinado 2 mancuernas',s:3,lo:12,hi:15,u:'reps',kg:10,eq:'2 × 5 kg',prog:['carga','tempo','pausa'],pt:{pausa:'pausa de 2 s arriba'},
       nota:'Cadera atrás, espalda recta a unos 45°. Tira de los codos hacia atrás pegados al cuerpo y junta omóplatos.'},
-    {id:'sumo',n:'Sentadilla sumo goblet',s:3,lo:12,hi:15,u:'reps',kg:12,eq:'KB 12 kg',prog:['carga','tempo','pausa'],
+    {id:'sumo',img:'Plie_Dumbbell_Squat',n:'Sentadilla sumo goblet',s:3,lo:12,hi:15,u:'reps',kg:12,eq:'KB 12 kg',prog:['carga','tempo','pausa'],
       nota:'Pies abiertos con puntas hacia fuera, KB colgando entre las piernas. Baja recto hasta donde la cadera lo permita sin dolor (≈90°).'},
-    {id:'clam',n:'Clamshell',s:2,lo:15,hi:15,u:'reps',lado:'/lado',kg:0,eq:'peso corporal',prog:['pausa'],pt:{pausa:'pausa de 2 s arriba'},
+    {id:'clam',vid:'https://youtu.be/vQ0mEoK2fX4',n:'Clamshell',s:2,lo:15,hi:15,u:'reps',lado:'/lado',kg:0,eq:'peso corporal',prog:['pausa'],pt:{pausa:'pausa de 2 s arriba'},
       nota:'Tumbado de lado, rodillas dobladas y pies juntos. Abre la rodilla sin girar la pelvis hacia atrás.'},
-    {id:'plat',n:'Plancha lateral',s:2,lo:20,hi:30,u:'s',lado:'/lado',kg:0,eq:'peso corporal',prog:['unilateral'],pt:{unilateral:'con la pierna de arriba elevada'},
+    {id:'plat',img:'Side_Bridge',n:'Plancha lateral',s:2,lo:20,hi:30,u:'s',lado:'/lado',kg:0,eq:'peso corporal',prog:['unilateral'],pt:{unilateral:'con la pierna de arriba elevada'},
       nota:'Antebrazo bajo el hombro, cadera arriba en línea recta. Si cuesta, apoya la rodilla de abajo.'},
-    {id:'curl',n:'Curl bíceps (opcional)',s:2,lo:12,hi:12,u:'reps',kg:10,eq:'2 × 5 kg',opt:true,prog:['carga','tempo'],
+    {id:'curl',img:'Dumbbell_Bicep_Curl',n:'Curl bíceps (opcional)',s:2,lo:12,hi:12,u:'reps',kg:10,eq:'2 × 5 kg',opt:true,prog:['carga','tempo'],
       nota:'Codos pegados al cuerpo, sube sin balancear el tronco y baja despacio.'}
   ]}
 };
@@ -1100,7 +1121,7 @@ function aplicarPaso(id,saltar){
   const ej=[...SESIONES.A.ejs,...SESIONES.B.ejs].find(e=>e.id===id),p=progDe(ej);
   const k=ej.prog[p.i];if(!k)return;
   if(!saltar){p.mods.push(k);if(PASOS[k].kg)p.kg+=PASOS[k].kg;}
-  p.i++;plSave();
+  p.i++;plSave();checkLogros();
   toast(saltar?'Paso saltado':'Nueva dificultad: '+textoPaso(ej,k));
   if(sesionAbierta)renderSesion();else renderPlan();
 }
@@ -1110,10 +1131,21 @@ function renderPlan(){
   const hoy=isoLocal(new Date()),sem=semanaDe(hoy),pd=planDelDia(hoy);
   // Avisos
   let al='';
+  const fall=diaFallado();
+  if(fall){
+    const accion=fall.p.tipo==='fuerza'?`abrirSesion('${fall.p.ses}')`:`document.getElementById('z2Card').scrollIntoView({behavior:'smooth'})`;
+    al+=`<div class="pl-alert">⚠️ Ayer (${fall.fi}) tocaba <b>${nombrePlan(fall.p)}</b> y no está registrado. ¿Lo recuperas hoy?
+      <div class="pl-btns" style="margin-top:8px"><button class="btn" onclick="${accion}">Hacerlo hoy</button><button class="btn-ghost" onclick="avisoVisto()">Hoy no</button></div></div>`;
+  }
   if(alertaKB16())al+=`<div class="pl-alert">🛒 Sentadilla goblet a 3×12 bajando en 3 s: <u>toca comprar la kettlebell de 16 kg</u>.</div>`;
   const pend=[...SESIONES.A.ejs,...SESIONES.B.ejs].filter(e=>{const s=sugerencia(e);return s&&!s.fin;});
   if(pend.length)al+=`<div class="pl-sug">📈 Toca subir dificultad en: ${pend.map(e=>e.n).join(', ')}. Lo verás al abrir la sesión.</div><div style="height:11px"></div>`;
   document.getElementById('planAlerts').innerHTML=al;
+  const rs=resumenSemana(isoLocal(lunesDe(new Date()))),racha=rachaSemanas();
+  document.getElementById('planRacha').innerHTML=`
+    <div class="stat"><div class="stat-val">${racha}</div><div class="stat-label">🔥 Semanas seguidas</div></div>
+    <div class="stat"><div class="stat-val">${rs.fz}/3</div><div class="stat-label">Fuerza</div></div>
+    <div class="stat"><div class="stat-val">${rs.cd}/2</div><div class="stat-label">Cardio</div></div>`;
 
   // Hoy
   const hechoHoy=estadoDia(hoy);
@@ -1189,7 +1221,7 @@ function guardarCardio(){
   cardioLog.sort((a,b)=>b.fecha.localeCompare(a.fecha));
   ['z2Min','z2Ppm'].forEach(id=>document.getElementById(id).value='');
   document.getElementById('z2Ok').checked=false;z2Auto();
-  marcarSesion(fecha);plSave();renderPlan();toast('Cardio guardado ✓');
+  marcarSesion(fecha);plSave();checkLogros();renderPlan();renderHomeHoy();toast('Cardio guardado ✓');
 }
 function marcarSesion(fecha){
   const ds=deISO(fecha).toDateString();
@@ -1229,6 +1261,8 @@ function renderSesion(){
     const ok=sets.length>=n;
     h+=`<div class="pl-ej${ok?' ok':''}"><h3>${idx+1}. ${ej.n}</h3>
       <div class="pl-target">${objetivoTxt(ej,n)}</div>
+      ${ej.img?`<div class="pl-fig"><img src="img/${ej.img}_0.jpg" alt="${ej.n} inicio" loading="lazy"><img class="f2" src="img/${ej.img}_1.jpg" alt="${ej.n} final" loading="lazy"><span class="lab">inicio ↔ final</span></div>`:''}
+      ${ej.vid?`<a class="video-btn" href="${ej.vid}" target="_blank">▶️ Ver cómo se hace</a>`:''}
       <div class="pl-nota">${ej.nota}</div>
       <div class="pl-nota">Descanso ${desc} s · material: ${ej.eq}${p.kg!==ej.kg?' → ahora '+p.kg+' kg':''}</div>`;
     if(prev)h+=`<div class="pl-last">Última (${prev.fecha}): ${prev.sets.map(s=>(s.kg?s.kg+'kg×':'')+s.reps).join(' · ')}</div>`;
@@ -1244,6 +1278,7 @@ function renderSesion(){
     }
     h+=`</div>`;
   });
+  h+=`<div class="pl-credit">Fotos: Free Exercise DB (dominio público). Tu versión puede variar (silla, KB, rango hasta 90°): manda la nota de técnica.</div>`;
   const vol=r?volumenSesion(r):0;
   h+=`<div class="card"><div class="pl-info" style="margin:0 0 10px">Volumen de esta sesión: <b style="color:var(--accent)">${vol.toLocaleString('es-ES')} kg</b></div>
     <button class="btn" style="width:100%" onclick="terminarSesion()">${r&&r.fin?'Sesión terminada ✓ (guardar cambios)':'Terminar sesión'}</button>
@@ -1266,7 +1301,7 @@ function guardarSerie(id,s,desc){
 function terminarSesion(){
   const r=registroSesion(false);
   if(!r||!Object.keys(r.ejs).length){toast('Registra al menos una serie');return;}
-  r.fin=true;plSave();marcarSesion(r.fecha);
+  r.fin=true;plSave();marcarSesion(r.fecha);checkLogros();renderHomeHoy();
   toast('¡Sesión guardada! 💪');cerrarSesion();
 }
 function borrarFuerza(fecha,ses,desdeSesion){
@@ -1283,6 +1318,67 @@ function volumenSesion(r){
     r.ejs[id].sets.forEach(s=>{v+=(s.kg||0)*(s.reps||0);});
   });
   return Math.round(v);
+}
+
+// ── Motivación: racha por semanas, aviso de día fallado, resumen
+function resumenSemana(lunISO){
+  const enSem=f=>isoLocal(lunesDe(deISO(f)))===lunISO;
+  const fz=new Set(fuerzaLog.filter(s=>s.fin&&enSem(s.fecha)).map(s=>s.fecha)).size;
+  const cd=new Set(cardioLog.filter(c=>enSem(c.fecha)).map(c=>c.fecha)).size;
+  const z2=cardioLog.filter(c=>enSem(c.fecha)&&c.z2).reduce((a,c)=>a+c.min,0);
+  return{fz,cd,z2,ok:fz>=3&&cd>=2};
+}
+// Semanas seguidas cumplidas (la actual cuenta si ya está cumplida; si no, no rompe la racha)
+function rachaSemanas(){
+  const ini=planInicio;let n=0,l=lunesDe(new Date());
+  if(resumenSemana(isoLocal(l)).ok)n++;
+  for(;;){l.setDate(l.getDate()-7);const k=isoLocal(l);if(k<ini)break;if(resumenSemana(k).ok)n++;else break;}
+  return n;
+}
+function mejorRacha(){
+  let best=0,cur=0;const l=lunesDe(deISO(planInicio)),fin=lunesDe(new Date());
+  while(l<=fin){if(resumenSemana(isoLocal(l)).ok){cur++;best=Math.max(best,cur);}else cur=0;l.setDate(l.getDate()+7);}
+  return best;
+}
+function hechoHoyTipo(fi,p){
+  if(p.tipo==='fuerza')return fuerzaLog.some(s=>s.fecha===fi&&s.fin);
+  if(p.tipo==='bici')return cardioLog.some(c=>c.fecha===fi);
+  return true;
+}
+// ¿Ayer tocaba algo y no se registró?
+function diaFallado(){
+  const a=new Date();a.setDate(a.getDate()-1);const fi=isoLocal(a);
+  if(fi<planInicio)return null;
+  const p=planDelDia(fi);
+  if(p.tipo==='descanso'||estadoDia(fi))return null;
+  if(localStorage.getItem('pf2_avisoVisto')===isoLocal(new Date()))return null;
+  return{fi,p};
+}
+function avisoVisto(){try{localStorage.setItem('pf2_avisoVisto',isoLocal(new Date()));}catch(e){}renderPlan();renderHomeHoy();}
+function nombrePlan(p){return p.tipo==='fuerza'?SESIONES[p.ses].n:p.tipo==='bici'?(p.correr?'Bici Z2 o correr':'Bici zona 2'):'Descanso';}
+function irAPlan(){document.querySelectorAll('.nav-btn')[1].click();}
+function renderHomeHoy(){
+  const el=document.getElementById('homeHoy');if(!el)return;
+  const hoy=isoLocal(new Date()),p=planDelDia(hoy),hecho=estadoDia(hoy),f=diaFallado(),r=resumenSemana(isoLocal(lunesDe(new Date())));
+  el.innerHTML=`<div class="pl-hoy" onclick="irAPlan()" style="cursor:pointer">
+    <div class="k">Hoy toca · semana ${semanaDe(hoy)}</div>
+    <div class="v">${nombrePlan(p).toUpperCase()}${hecho&&p.tipo!=='descanso'?' ✓':''}</div>
+    <div class="pl-info" style="margin-top:0">Esta semana: fuerza ${r.fz}/3 · cardio ${r.cd}/2 ${r.ok?'· ✅ cumplida':''}</div>
+    ${f?`<div class="pl-info" style="color:var(--accent2)">⚠️ Ayer tocaba ${nombrePlan(f.p)} y no está registrado.</div>`:''}
+    <div class="pl-btns" style="margin-top:8px"><span class="btn">Ir al plan ›</span></div></div>`;
+}
+function compartirResumen(){
+  const l=lunesDe(new Date()),k=isoLocal(l),r=resumenSemana(k),racha=rachaSemanas();
+  const d=datosSemanales(2),vol=d[1].vol,prev=d[0].vol;
+  const pct=prev?` (${vol>=prev?'+':''}${Math.round((vol-prev)/prev*100)}% vs semana anterior)`:'';
+  const txt=`💪 PauloFit · semana ${semanaDe(k)} del plan\n`+
+    `${r.fz>=3?'✅':'⬜'} Fuerza: ${r.fz}/3\n`+
+    `${r.cd>=2?'✅':'⬜'} Cardio: ${r.cd}/2 (${r.z2} min en zona 2)\n`+
+    `🏋️ Volumen: ${vol.toLocaleString('es-ES')} kg${pct}\n`+
+    `🔥 Racha: ${racha} semana${racha!==1?'s':''} cumplida${racha!==1?'s':''}`+
+    (alertaKB16()?`\n🛒 Toca comprar la KB de 16 kg`:'');
+  if(navigator.share){navigator.share({text:txt}).catch(()=>{});}
+  else window.open('https://wa.me/?text='+encodeURIComponent(txt),'_blank');
 }
 
 // ── Historial y gráficas
@@ -1340,7 +1436,7 @@ load();
 document.getElementById('pesoFecha').value=hoyISO();
 document.getElementById('spinFecha').value=hoyISO();
 renderMotive();renderPeso();renderSpin();renderEj();renderSemana();updateStats();renderObjetivo();
-checkLogros();
+checkLogros();renderHomeHoy();
 </script>
 </body>
 </html>
