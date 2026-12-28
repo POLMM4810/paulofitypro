@@ -1293,8 +1293,8 @@ function guardarSerie(id,s,desc){
   const r=registroSesion(true);
   if(!r.ejs[id])r.ejs[id]={i:p.i,mods:[...p.mods],sets:[]};
   r.ejs[id].i=p.i;r.ejs[id].mods=[...p.mods];
-  r.ejs[id].sets[s]={kg,reps};
-  r.ejs[id].sets=r.ejs[id].sets.filter(Boolean);
+  // Si se salta una fila (p. ej. guarda la serie 3 sin la 2), ocupa el primer hueco libre: así no se desordena
+  r.ejs[id].sets[Math.min(s,r.ejs[id].sets.length)]={kg,reps};
   plSave();renderSesion();
   timerRest(ej.n+' · serie '+(s+1)+' hecha',desc);
 }
@@ -1339,11 +1339,6 @@ function mejorRacha(){
   let best=0,cur=0;const l=lunesDe(deISO(planInicio)),fin=lunesDe(new Date());
   while(l<=fin){if(resumenSemana(isoLocal(l)).ok){cur++;best=Math.max(best,cur);}else cur=0;l.setDate(l.getDate()+7);}
   return best;
-}
-function hechoHoyTipo(fi,p){
-  if(p.tipo==='fuerza')return fuerzaLog.some(s=>s.fecha===fi&&s.fin);
-  if(p.tipo==='bici')return cardioLog.some(c=>c.fecha===fi);
-  return true;
 }
 // ¿Ayer tocaba algo y no se registró?
 function diaFallado(){
